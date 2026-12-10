@@ -114,8 +114,28 @@ How problems are diagnosed, and what was found. Add real entries as they occur. 
 - Suspiciously high accuracy? Check for leakage (post-match stats, shuffled splits).
 - Poor performance on rare player types or early-career players? Check sample-size effects.
 
+### Log: what I tried and why it changed
+
+**Stage 1: data source**
+- *Problem:* Sackmann's `tennis_atp`, `tennis_wta` and `tennis_slam_pointbypoint` repos return 404 on GitHub.
+- *Change:* download from the archive mirror instead, pinned to one commit and checked against git blob hashes (`src/download_data.py`).
+
+**Stage 2: cleaning (`src/data.py`)**
+- *Dropped:* Davis Cup / BJK Cup ties and the ITF events found in the WTA files (team format, dead rubbers, non-tour players). Also walkovers (no tennis played). That leaves 102,030 ATP and 84,986 WTA matches (1991-2026).
+- *Score check:* 222 matches have a score marked as finished where the winner did not reach the sets the format needs (e.g. `6-3 2-0` in a best-of-3). These are probably unmarked retirements or data errors. They are kept but flagged `score_inconsistent`, together with 4,944 retirements and 50 defaults.
+- *Bad serve stats:* rows that break basic rules (first-serve points won > first serves in, 0 serve points or 0 service games) have those stats set to missing. The 0-service-games case first showed up in the EDA as a `-inf` hold rate.
+- *Match order:* every match in an event shares the event's start date, so matches are sorted by date, then event, then round, then match number. Without the round, a final could be treated as earlier than the first round, which would leak results into any match-by-match rating.
+- *Slam results rebuilt from points:* the logs for the 2018-21 Australian and French Opens have no set-winner or games-won columns, and the raw `winner` field is mostly empty. Results are therefore rebuilt from the point sequence: whoever wins the last point of a game wins that game, and a set counts only if its score is a finished set. Where set winners *are* logged, the two agree on 99.7% of 8,176 matches.
+- *Bug caught by a test:* the first version of the set rule accepted 12-11 as a finished set. Only 7-6 and 13-12 (the Wimbledon 2019-21 deciding-set tiebreak) can end with a one-game margin.
+- *Format quirk:* the 2021 Australian Open numbers matches `MS101` / `WS101` instead of 1101 / 2101. Handled when assigning men's vs women's draws.
+
+**Stage 2: EDA (`notebooks/01_eda.ipynb`)**
+- *Biased first version:* the first point-value-by-score analysis compared each point with the server's average over the whole match. Reaching 40-0 requires three won points that are part of that average, so later points looked worse by construction. The baseline now excludes the current game, and the conclusion flipped: break points went from "no effect" (ATP) to the server winning 1.1 pp less, as part of a general pattern where servers who are ahead in a game keep winning more.
+- *WTA coverage:* WTA serve stats are near-complete only from 2016 (about 11% coverage in 2010-15, none earlier). WTA serve and return features will be limited to 2016+.
+
 ## 8. Limitations
-- Point-by-point data covers only the four Grand Slams (2011-2024).
+- Point-by-point data covers only the four Grand Slams: 2011-2024 for Wimbledon and the US Open, 2011-2021 for the Australian and French Opens (none from 2022 onward), no Wimbledon 2020, and only some first-round matches in early years.
+- WTA serve and return statistics are only reliable from 2016, so WTA models using them have a shorter history than ATP models.
 - The iid-point assumption in the simulation ignores momentum and fatigue effects beyond the Beta update.
 - Rankings and Elo lag form changes.
 - Results are not betting advice.
@@ -131,6 +151,7 @@ cd tennis-win-probability
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 python -m src.download_data          # ATP + WTA tour-level matches 1991-2026, players, Slam point-by-point
+python -m src.data                   # clean and write data/processed/*.parquet
 pytest                               # run the test suite
 # then run the notebooks in order
 ```
