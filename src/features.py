@@ -205,6 +205,9 @@ def player_history_features(matches: pd.DataFrame, elo: pd.DataFrame) -> pd.Data
     pm = pm.sort_values(["player_id", "match_order"], kind="mergesort").reset_index(drop=True)
     gid = pm["player_id"].to_numpy()
     out = pd.DataFrame({"match_id": pm["match_id"], "player_id": pm["player_id"]})
+    # Era baselines (same for both players; used by the simulator, not as model features)
+    out["base_spw"] = pm["base_spw"]
+    out["base_spw_surf"] = pm["base_spw_surf"]
 
     # --- activity and fatigue
     dates = pm["tourney_date"].to_numpy()
@@ -308,6 +311,8 @@ def build_features(matches: pd.DataFrame, elo: pd.DataFrame) -> tuple[pd.DataFra
         return blk
 
     b1, b2 = player_block("p1"), player_block("p2")
+    df["base_spw"] = b1["base_spw"].to_numpy()
+    df["base_spw_surf"] = b1["base_spw_surf"].to_numpy()
     for c in PLAYER_FEATURES + STATIC_FEATURES:
         X[f"p1_{c}"] = b1[c].to_numpy()
         X[f"p2_{c}"] = b2[c].to_numpy()

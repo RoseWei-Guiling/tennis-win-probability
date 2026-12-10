@@ -78,7 +78,8 @@ tennis-win-probability/
 - Each point is a random draw against the server's point-win probability.
 - Game, set, match and tiebreak logic is driven by a `match_format` object (best-of-3 / best-of-5).
 - Match-win probability = share of simulated matches the player wins.
-- *Momentum / live updating:* treat the serve-point probability as `p ~ Beta(alpha, beta)`, with the pre-match estimate as pseudo-counts and in-match results updating it. A prior-strength parameter (`n0`) controls how much weight the prior gets. *(This is my reading of the approach; verify and tune on data.)*
+- *Momentum / live updating:* treat the serve-point probability as `p ~ Beta(alpha, beta)`, with the pre-match estimate as pseudo-counts and in-match results updating it. A prior-strength parameter (`n0`) controls how much weight the prior gets. *(This is my reading of the approach.)* Before a match, this updating rule is mathematically the same as drawing `p` once from the Beta and playing iid points (a Polya urn), so `src/simulation.py` computes it exactly and checks it against the point-by-point simulation.
+- Implementation: an exact engine (dynamic programming over the score, vectorised over matches) and a Monte Carlo engine share the same rules. Each Slam's deciding-set rule is applied by year (advantage set, tiebreak at 6-6, tiebreak at 12-12, 10-point tiebreak). Pre-match serve probabilities = tour-surface average + player's serve edge - opponent's return edge, using the Stage 4 opponent-adjusted estimates.
 
 ### 4.3 Validation
 - **Time-based splits only** (train on earlier seasons, test on later) to avoid leakage.
@@ -98,7 +99,7 @@ tennis-win-probability/
 
 ## 6. Results
 
-Test set: completed tour-level matches from the 2022 season to June 2026 (ATP n = 11,797, WTA n = 10,868). Settings were chosen on 2019-21; the test seasons were scored once. Lower log loss, Brier score and ECE (expected calibration error) are better. Bold = best for that tour. Details: `notebooks/02_baselines.ipynb` (baselines) and `notebooks/03_xgboost.ipynb` (features and XGBoost).
+Test set: completed tour-level matches from the 2022 season to June 2026 (ATP n = 11,797, WTA n = 10,868). Settings were chosen on 2019-21; the test seasons were scored once. Lower log loss, Brier score and ECE (expected calibration error) are better. Bold = best for that tour. Details: `notebooks/02_baselines.ipynb` (baselines), `notebooks/03_xgboost.ipynb` (features and XGBoost) and `notebooks/04_simulation.ipynb` (simulation).
 
 | Model | Tour | Log loss | Brier | Accuracy | ECE | Calibration notes |
 |---|---|---|---|---|---|---|
@@ -113,11 +114,16 @@ Test set: completed tour-level matches from the 2022 season to June 2026 (ATP n 
 | | WTA | 0.604 | 0.209 | 66.8% | 0.011 | Same |
 | XGBoost (temperature-scaled) | ATP | **0.599** | **0.207** | 66.3% | 0.015 | Raw model slightly overconfident (scaling factor 0.90); scaling fixes it |
 | | WTA | **0.603** | **0.209** | 66.3% | 0.013 | No scaling needed (factor 1.00); grass the worst-calibrated surface (ECE 0.035) |
-| Simulation | ATP / WTA | TBD | TBD | TBD | TBD | TBD |
+| Simulation (serve/return strengths, tuned)* | ATP | 0.625 | 0.218 | 63.9% | 0.012 | Well calibrated, but separates winners from losers less well than any ML model |
+| | WTA | 0.625 | 0.218 | 64.2% | 0.007 | Same |
 
 Each step from rank to Elo to Elo + rank improves log loss by more than sampling noise (paired bootstrap, 95% intervals exclude zero), but the gains are small: 0.003-0.017 per step. Accuracy separates the models by under 2 points.
 
 The Stage 4 features improve log loss by a further 0.012 (ATP) and 0.008 (WTA) even in a linear model. XGBoost adds 0.0025 on top for the ATP (95% interval excludes zero) and 0.0011 for the WTA (within noise): **better features matter more than a more complex model**. After Elo, the largest feature effects are surface experience, age (younger players outperform their rating), opponent-adjusted serve and return strength (ATP only) and recent match load.
+
+\* The simulation is scored on 11,771 ATP test matches: Next Gen Finals and Laver Cup (26 matches, non-standard scoring) are excluded. On those same matches XGBoost scores 0.599 (ATP) and 0.603 (WTA).
+
+**The structural model is the weakest pre-match forecaster.** It is worse than XGBoost by 0.026 (ATP) and 0.022 (WTA) log loss (95% intervals exclude zero), and worse than Elo alone. It is not miscalibrated. Pre-match serve and return estimates simply miss what Elo, rank, age and recent activity capture. The gap is largest for players with little serve history (0.10-0.13 log loss when one player has under 500 serve points on record; the simulation treats them as tour average, while XGBoost knows they are usually weaker) and on clay. The engine itself is checked two ways. Exact and Monte Carlo results agree within simulation error. Given each player's *actual* in-match serve rate, it picks the winner of 93.5% (ATP) and 95.5% (WTA) of 10,152 Grand Slam matches. Its strengths are what a match-level model cannot give: in-play probabilities from any score, set and score distributions, and format what-ifs.
 
 ## 7. Diagnostics and Troubleshooting Notes
 
@@ -162,6 +168,13 @@ How problems are diagnosed, and what was found. Add real entries as they occur. 
 - *Calibration choice:* temperature scaling (one parameter, no intercept) keeps the symmetry and the ordering of predictions. Isotonic regression would break the symmetry. Fitted on validation predictions of the 2000-2018 model, then applied to the model refitted on 2000-2021.
 - *Complexity vs features:* a logistic regression on the same difference features gets 83% (ATP) and 88% (WTA) of XGBoost's improvement over the Stage 3 benchmark.
 
+**Stage 5: simulation (`src/simulation.py`, `notebooks/04_simulation.ipynb`)**
+- *Two engines, one set of rules:* a Monte Carlo simulation alone needs about 200,000 runs per match for 0.1 pp precision, too slow for 34,000 matches and a tuning grid. An exact engine (dynamic programming, with deuce, long tiebreaks and advantage sets solved in closed form) runs a whole batch in milliseconds. The Monte Carlo engine is kept as an independent check (40 rule tests; the two agree in every format).
+- *Bug found reviewing the rules:* the first draft let any 7-6 score end a set. Under the Wimbledon 2019-21 rule (tiebreak at 12-12), 7-6 in the deciding set is not over. A one-game margin now ends a set only right after a tiebreak.
+- *Momentum is uncertainty:* the Beta-updating simulation and the "draw p once from the Beta" calculation agree (to about 0.002), so before the match the momentum idea is equivalent to being unsure of each player's serve strength. Tuned on 2019-21, it barely matters: the best ATP `n0` (400) beats the iid model by 0.0006, and for the WTA iid is best.
+- *Oracle under-confidence is expected:* fed each player's actual in-match serve rate, the engine says 65% where the observed rate is 82%. The realised rates already contain how the match went, and replaying it adds fresh randomness. The 5.5% of Slam matches it gets wrong are ones where the winner won the important points rather than more points.
+- *What the simulation misses:* its disagreement with XGBoost correlates with differences in recent match load (-0.45 to -0.48), Elo (-0.30) and age (+0.22 to +0.35). All three are information the serve/return summary does not carry.
+
 ## 8. Limitations
 - Point-by-point data covers only the four Grand Slams: 2011-2024 for Wimbledon and the US Open, 2011-2021 for the Australian and French Opens (none from 2022 onward), no Wimbledon 2020, and only some first-round matches in early years.
 - WTA serve and return statistics are only reliable from 2016, so WTA models using them have a shorter history than ATP models.
@@ -170,6 +183,7 @@ How problems are diagnosed, and what was found. Add real entries as they occur. 
 - Results are not betting advice.
 
 ## 9. Next Steps
+- Feed the simulator serve probabilities implied by the ML model (solve for the point edge that reproduces its match probability), so in-play and score forecasts inherit the ML model's pre-match accuracy.
 - Live (in-match) win-probability evaluation on point-by-point data.
 - Extend the same pipeline to another sport (e.g. cricket or rugby).
 

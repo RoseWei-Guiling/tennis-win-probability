@@ -1,0 +1,12 @@
+{
+  "atp": {
+    "adjusted": true,
+    "scale": 1.0,
+    "n0": 400.0
+  },
+  "wta": {
+    "adjusted": true,
+    "scale": 1.0,
+    "n0": null
+  }
+}
