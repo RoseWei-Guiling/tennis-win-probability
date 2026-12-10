@@ -1,0 +1,15 @@
+# Pinned for reproducibility (tested with Python 3.12 on macOS arm64).
+# Core
+numpy==2.5.5
+pandas==3.1.2
+scipy==1.18.1
+# Models
+scikit-learn==1.10.0
+xgboost==3.4.1
+# Plots and notebooks
+matplotlib==3.11.2
+jupyter==1.1.1
+nbconvert==7.18.0
+ipykernel==7.4.0
+# Tests
+pytest==9.2.0
