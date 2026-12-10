@@ -98,14 +98,21 @@ tennis-win-probability/
 
 ## 6. Results
 
-`TBD` Fill in after evaluation.
+Test set: completed tour-level matches from the 2022 season to June 2026 (ATP n = 11,797, WTA n = 10,868). Settings were chosen on 2019-21; the test seasons were scored once. Lower log loss, Brier score and ECE (expected calibration error) are better. Details: `notebooks/02_baselines.ipynb`.
 
-| Model | Log loss | Brier | Accuracy | Calibration notes |
-|---|---|---|---|---|
-| Elo | TBD | TBD | TBD | TBD |
-| Logistic regression | TBD | TBD | TBD | TBD |
-| XGBoost | TBD | TBD | TBD | TBD |
-| Simulation | TBD | TBD | TBD | TBD |
+| Model | Tour | Log loss | Brier | Accuracy | ECE | Calibration notes |
+|---|---|---|---|---|---|---|
+| Coin flip (reference) | ATP / WTA | 0.693 / 0.693 | 0.250 / 0.250 | 50.0% / 50.0% | - | - |
+| Logistic regression, rank only | ATP | 0.627 | 0.219 | 64.2% | 0.015 | Too sure of heavy favourites: players it gives about 7% win about 14% |
+| | WTA | 0.634 | 0.222 | 63.5% | 0.031 | Same pattern |
+| Elo (surface-adjusted, tuned) | ATP | 0.618 | 0.215 | 65.0% | 0.023 | Overconfident about favourites on hard courts (predicts 68% on average, they win 65%) |
+| | WTA | 0.617 | 0.214 | 65.5% | 0.030 | Overconfident about favourites on all surfaces |
+| Logistic regression, Elo + rank | ATP | **0.614** | **0.213** | 65.5% | 0.014 | Mostly fixes Elo's overconfidence; grass still the worst-calibrated surface |
+| | WTA | **0.612** | **0.213** | 65.7% | 0.014 | Same |
+| XGBoost | ATP / WTA | TBD | TBD | TBD | TBD | TBD |
+| Simulation | ATP / WTA | TBD | TBD | TBD | TBD | TBD |
+
+Each step from rank to Elo to Elo + rank improves log loss by more than sampling noise (paired bootstrap, 95% intervals exclude zero), but the gains are small: 0.003-0.017 per step. Accuracy separates the models by under 2 points.
 
 ## 7. Diagnostics and Troubleshooting Notes
 
@@ -132,6 +139,14 @@ How problems are diagnosed, and what was found. Add real entries as they occur. 
 **Stage 2: EDA (`notebooks/01_eda.ipynb`)**
 - *Biased first version:* the first point-value-by-score analysis compared each point with the server's average over the whole match. Reaching 40-0 requires three won points that are part of that average, so later points looked worse by construction. The baseline now excludes the current game, and the conclusion flipped: break points went from "no effect" (ATP) to the server winning 1.1 pp less, as part of a general pattern where servers who are ahead in a game keep winning more.
 - *WTA coverage:* WTA serve stats are near-complete only from 2016 (about 11% coverage in 2010-15, none earlier). WTA serve and return features will be limited to 2016+.
+
+**Stage 3: baselines (`src/elo.py`, `src/evaluate.py`, `notebooks/02_baselines.ipynb`)**
+- *Default Elo was overconfident:* the 538-style settings (K = 250 / (n + 5)^0.4, 50/50 blend) had ATP validation ECE 0.051. Tuning on 2019-21 cut log loss by 0.005 (ATP) and 0.0025 (WTA).
+- *Best setting on the grid's edge:* the first grid's best ATP setting was its smallest K. I widened the grid twice until the optimum was inside it: an almost constant K of about 35 (validation log loss is flat for K between 35 and 50). My hypothesis is that tour-level-only data makes the usual "new player" K too jumpy, because players arrive after years on the Challenger tour. Not tested; adding Challenger results to the Elo would test it.
+- *Retirements:* letting retirements update ratings helped slightly on both tours, so it is on. Evaluation uses completed matches; including retirements gives the same model ordering.
+- *Leakage test:* `tests/test_elo.py` reverses the result of match *k* and of every later match, then checks that every pre-match rating up to *k* is unchanged. My first version of the test failed because of a bug in the test itself (a pandas column swap that didn't take effect), not in the Elo. It was rewritten with an explicit swap and a check that the test can fail.
+- *Symmetry:* player 1 / player 2 are assigned by a hash of the match id (about 50% winners as player 1). Logistic regressions use difference features with no intercept, so P(A beats B) = 1 - P(B beats A) exactly (tested).
+- *Rank still adds information beyond Elo:* log rank ratio has coefficient about 0.17 alongside Elo. Rankings include results from events below tour level that this Elo never sees.
 
 ## 8. Limitations
 - Point-by-point data covers only the four Grand Slams: 2011-2024 for Wimbledon and the US Open, 2011-2021 for the Australian and French Opens (none from 2022 onward), no Wimbledon 2020, and only some first-round matches in early years.

@@ -1,0 +1,26 @@
+{
+  "atp": {
+    "k_a": 35.0,
+    "k_b": 5.0,
+    "k_c": 0.0,
+    "surface_weight": 0.5,
+    "initial": 1500.0,
+    "update_outcomes": [
+      "completed",
+      "retirement",
+      "score_inconsistent"
+    ]
+  },
+  "wta": {
+    "k_a": 100.0,
+    "k_b": 5.0,
+    "k_c": 0.2,
+    "surface_weight": 0.75,
+    "initial": 1500.0,
+    "update_outcomes": [
+      "completed",
+      "retirement",
+      "score_inconsistent"
+    ]
+  }
+}
