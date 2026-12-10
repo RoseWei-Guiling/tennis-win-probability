@@ -98,7 +98,7 @@ tennis-win-probability/
 
 ## 6. Results
 
-Test set: completed tour-level matches from the 2022 season to June 2026 (ATP n = 11,797, WTA n = 10,868). Settings were chosen on 2019-21; the test seasons were scored once. Lower log loss, Brier score and ECE (expected calibration error) are better. Details: `notebooks/02_baselines.ipynb`.
+Test set: completed tour-level matches from the 2022 season to June 2026 (ATP n = 11,797, WTA n = 10,868). Settings were chosen on 2019-21; the test seasons were scored once. Lower log loss, Brier score and ECE (expected calibration error) are better. Bold = best for that tour. Details: `notebooks/02_baselines.ipynb` (baselines) and `notebooks/03_xgboost.ipynb` (features and XGBoost).
 
 | Model | Tour | Log loss | Brier | Accuracy | ECE | Calibration notes |
 |---|---|---|---|---|---|---|
@@ -107,12 +107,17 @@ Test set: completed tour-level matches from the 2022 season to June 2026 (ATP n 
 | | WTA | 0.634 | 0.222 | 63.5% | 0.031 | Same pattern |
 | Elo (surface-adjusted, tuned) | ATP | 0.618 | 0.215 | 65.0% | 0.023 | Overconfident about favourites on hard courts (predicts 68% on average, they win 65%) |
 | | WTA | 0.617 | 0.214 | 65.5% | 0.030 | Overconfident about favourites on all surfaces |
-| Logistic regression, Elo + rank | ATP | **0.614** | **0.213** | 65.5% | 0.014 | Mostly fixes Elo's overconfidence; grass still the worst-calibrated surface |
-| | WTA | **0.612** | **0.213** | 65.7% | 0.014 | Same |
-| XGBoost | ATP / WTA | TBD | TBD | TBD | TBD | TBD |
+| Logistic regression, Elo + rank | ATP | 0.614 | 0.213 | 65.5% | 0.014 | Mostly fixes Elo's overconfidence; grass still the worst-calibrated surface |
+| | WTA | 0.612 | 0.213 | 65.7% | 0.014 | Same |
+| Logistic regression, all Stage 4 features | ATP | 0.601 | 0.208 | 66.6% | 0.018 | Well calibrated across the range |
+| | WTA | 0.604 | 0.209 | 66.8% | 0.011 | Same |
+| XGBoost (temperature-scaled) | ATP | **0.599** | **0.207** | 66.3% | 0.015 | Raw model slightly overconfident (scaling factor 0.90); scaling fixes it |
+| | WTA | **0.603** | **0.209** | 66.3% | 0.013 | No scaling needed (factor 1.00); grass the worst-calibrated surface (ECE 0.035) |
 | Simulation | ATP / WTA | TBD | TBD | TBD | TBD | TBD |
 
 Each step from rank to Elo to Elo + rank improves log loss by more than sampling noise (paired bootstrap, 95% intervals exclude zero), but the gains are small: 0.003-0.017 per step. Accuracy separates the models by under 2 points.
+
+The Stage 4 features improve log loss by a further 0.012 (ATP) and 0.008 (WTA) even in a linear model. XGBoost adds 0.0025 on top for the ATP (95% interval excludes zero) and 0.0011 for the WTA (within noise): **better features matter more than a more complex model**. After Elo, the largest feature effects are surface experience, age (younger players outperform their rating), opponent-adjusted serve and return strength (ATP only) and recent match load.
 
 ## 7. Diagnostics and Troubleshooting Notes
 
@@ -147,6 +152,15 @@ How problems are diagnosed, and what was found. Add real entries as they occur. 
 - *Leakage test:* `tests/test_elo.py` reverses the result of match *k* and of every later match, then checks that every pre-match rating up to *k* is unchanged. My first version of the test failed because of a bug in the test itself (a pandas column swap that didn't take effect), not in the Elo. It was rewritten with an explicit swap and a check that the test can fail.
 - *Symmetry:* player 1 / player 2 are assigned by a hash of the match id (about 50% winners as player 1). Logistic regressions use difference features with no intercept, so P(A beats B) = 1 - P(B beats A) exactly (tested).
 - *Rank still adds information beyond Elo:* log rank ratio has coefficient about 0.17 alongside Elo. Rankings include results from events below tour level that this Elo never sees.
+
+**Stage 4: features and XGBoost (`src/features.py`, `src/models.py`, `notebooks/03_xgboost.ipynb`)**
+- *Leakage test for every history feature:* `tests/test_features.py` takes real 2014-16 ATP matches, reverses the results and changes the statistics, minutes and scores of every match from position *k* onward, then checks that every feature for matches up to *k* is identical (and that later features do change).
+- *Height leaked future success:* in the first run, height was the third most important WTA feature. Checking why showed that the dataset records height for 90% of WTA players who go on to play 100+ tour matches but only 17% of those with 5 or fewer (ATP: 100% vs 61%). Height *being present* therefore says "this player will have a long career", which is information from the future. Height was removed for both tours, and a test now checks that it stays out. Test log loss barely changed (WTA 0.6026 to 0.6027) because other features carried the same signal, but the importance chart had been misleading.
+- *Slow features:* the first build took 50 s per tour because of per-group Python functions for head-to-head and event fatigue. Rewriting them as vectorised cumulative sums brought it to 2 s with identical values.
+- *Test bug, not code bug:* one expected value in the trailing-baseline test was wrong (the window had no data, so NaN was correct). The test case was rewritten and extended.
+- *Symmetry for trees:* XGBoost is trained on each match from both players' sides, and its prediction averages both orderings, so P(A beats B) = 1 - P(B beats A) exactly.
+- *Calibration choice:* temperature scaling (one parameter, no intercept) keeps the symmetry and the ordering of predictions. Isotonic regression would break the symmetry. Fitted on validation predictions of the 2000-2018 model, then applied to the model refitted on 2000-2021.
+- *Complexity vs features:* a logistic regression on the same difference features gets 83% (ATP) and 88% (WTA) of XGBoost's improvement over the Stage 3 benchmark.
 
 ## 8. Limitations
 - Point-by-point data covers only the four Grand Slams: 2011-2024 for Wimbledon and the US Open, 2011-2021 for the Australian and French Opens (none from 2022 onward), no Wimbledon 2020, and only some first-round matches in early years.

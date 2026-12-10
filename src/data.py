@@ -258,13 +258,14 @@ def to_player_matches(matches: pd.DataFrame) -> pd.DataFrame:
     point-win rate ``rpw`` = 1 - opponent's spw. Rates are NaN when stats are
     missing.
     """
-    keep = ["tour", "match_id", "match_order", "tourney_date", "season", "tourney_name", "tourney_level",
-            "surface", "best_of", "round", "outcome"]
+    keep = ["tour", "match_id", "match_order", "tourney_id", "tourney_date", "season", "tourney_name",
+            "tourney_level", "surface", "best_of", "round", "round_rank", "outcome", "minutes"]
     sides = []
     for me, opp, won in (("winner", "loser", 1), ("loser", "winner", 0)):
         m, o = me[0], opp[0]  # 'w' / 'l' stat prefixes
         part = matches[keep].copy()
         part["won"] = won
+        part["games_played"] = (matches["games_w"] + matches["games_l"]).to_numpy()
         for col in ("id", "name", "hand", "ht", "age", "rank", "rank_points"):
             part[f"player_{col}"] = matches[f"{me}_{col}"].to_numpy()
             part[f"opp_{col}"] = matches[f"{opp}_{col}"].to_numpy()
