@@ -99,38 +99,51 @@ tennis-win-probability/
 
 ## 6. Results
 
-Test set: completed tour-level matches from the 2022 season to June 2026 (ATP n = 11,797, WTA n = 10,868). Settings were chosen on 2019-21; the test seasons were scored once. Lower log loss, Brier score and ECE (expected calibration error) are better. Bold = best for that tour. Details: `notebooks/02_baselines.ipynb` (baselines), `notebooks/03_xgboost.ipynb` (features and XGBoost) and `notebooks/04_simulation.ipynb` (simulation).
+Test set: completed tour-level matches from the 2022 season to June 2026 (ATP n = 11,771, WTA n = 10,868). Every model is scored on the same matches. The 26 Laver Cup matches are left out because the simulation cannot score that format; including them for the other models changes no metric by more than 0.0003. Settings were chosen on 2019-21; the test seasons were scored once. Lower log loss, Brier score and ECE (expected calibration error) are better. Bold = best log loss for that tour. All numbers come from `notebooks/05_evaluation.ipynb` (also saved as `reports/results_test.csv`); model details are in notebooks 02-04.
 
 | Model | Tour | Log loss | Brier | Accuracy | ECE | Calibration notes |
 |---|---|---|---|---|---|---|
 | Coin flip (reference) | ATP / WTA | 0.693 / 0.693 | 0.250 / 0.250 | 50.0% / 50.0% | - | - |
-| Logistic regression, rank only | ATP | 0.627 | 0.219 | 64.2% | 0.015 | Too sure of heavy favourites: players it gives about 7% win about 14% |
-| | WTA | 0.634 | 0.222 | 63.5% | 0.031 | Same pattern |
-| Elo (surface-adjusted, tuned) | ATP | 0.618 | 0.215 | 65.0% | 0.023 | Overconfident about favourites on hard courts (predicts 68% on average, they win 65%) |
+| Logistic regression, rank only | ATP | 0.627 | 0.219 | 64.3% | 0.016 | Too sure of heavy favourites: players it gives about 7% win about 14% |
+| | WTA | 0.634 | 0.222 | 63.4% | 0.031 | Same pattern |
+| Elo (surface-adjusted, tuned) | ATP | 0.618 | 0.215 | 65.0% | 0.022 | Overconfident about favourites on hard courts (predicts 68% on average, they win 65%) |
 | | WTA | 0.617 | 0.214 | 65.5% | 0.030 | Overconfident about favourites on all surfaces |
-| Logistic regression, Elo + rank | ATP | 0.614 | 0.213 | 65.5% | 0.014 | Mostly fixes Elo's overconfidence; grass still the worst-calibrated surface |
-| | WTA | 0.612 | 0.213 | 65.7% | 0.014 | Same |
+| Logistic regression, Elo + rank | ATP | 0.613 | 0.213 | 65.5% | 0.014 | Mostly fixes Elo's overconfidence; grass still the worst-calibrated surface |
+| | WTA | 0.612 | 0.212 | 65.7% | 0.014 | Same |
 | Logistic regression, all Stage 4 features | ATP | 0.601 | 0.208 | 66.6% | 0.018 | Well calibrated across the range |
 | | WTA | 0.604 | 0.209 | 66.8% | 0.011 | Same |
-| XGBoost (temperature-scaled) | ATP | **0.599** | **0.207** | 66.3% | 0.015 | Raw model slightly overconfident (scaling factor 0.90); scaling fixes it |
-| | WTA | **0.603** | **0.209** | 66.3% | 0.013 | No scaling needed (factor 1.00); grass the worst-calibrated surface (ECE 0.035) |
-| Simulation (serve/return strengths, tuned)* | ATP | 0.625 | 0.218 | 63.9% | 0.012 | Well calibrated, but separates winners from losers less well than any ML model |
-| | WTA | 0.625 | 0.218 | 64.2% | 0.007 | Same |
+| XGBoost (temperature-scaled) | ATP | **0.599** | 0.207 | 66.3% | 0.015 | Raw model slightly overconfident (scaling factor 0.90, ECE 0.021); scaling fixes it |
+| | WTA | **0.603** | 0.209 | 66.3% | 0.013 | No scaling needed (factor 1.00); grass the worst-calibrated surface (ECE 0.035) |
+| Simulation (serve/return strengths, tuned) | ATP | 0.625 | 0.218 | 63.8% | 0.012 | Best calibrated of all, but separates winners from losers less well than any model except rank only |
+| | WTA | 0.625 | 0.218 | 64.2% | 0.006 | Same |
 
 Each step from rank to Elo to Elo + rank improves log loss by more than sampling noise (paired bootstrap, 95% intervals exclude zero), but the gains are small: 0.003-0.017 per step. Accuracy separates the models by under 2 points.
 
 The Stage 4 features improve log loss by a further 0.012 (ATP) and 0.008 (WTA) even in a linear model. XGBoost adds 0.0025 on top for the ATP (95% interval excludes zero) and 0.0011 for the WTA (within noise): **better features matter more than a more complex model**. After Elo, the largest feature effects are surface experience, age (younger players outperform their rating), opponent-adjusted serve and return strength (ATP only) and recent match load.
 
-\* The simulation is scored on 11,771 ATP test matches: Next Gen Finals and Laver Cup (26 matches, non-standard scoring) are excluded. On those same matches XGBoost scores 0.599 (ATP) and 0.603 (WTA).
-
 **The structural model is the weakest pre-match forecaster.** It is worse than XGBoost by 0.026 (ATP) and 0.022 (WTA) log loss (95% intervals exclude zero), and worse than Elo alone. It is not miscalibrated. Pre-match serve and return estimates simply miss what Elo, rank, age and recent activity capture. The gap is largest for players with little serve history (0.10-0.13 log loss when one player has under 500 serve points on record; the simulation treats them as tour average, while XGBoost knows they are usually weaker) and on clay. The engine itself is checked two ways. Exact and Monte Carlo results agree within simulation error. Given each player's *actual* in-match serve rate, it picks the winner of 93.5% (ATP) and 95.5% (WTA) of 10,152 Grand Slam matches. Its strengths are what a match-level model cannot give: in-play probabilities from any score, set and score distributions, and format what-ifs.
+
+![Calibration curves for every model on the test seasons](reports/figures/evaluation_calibration_all.png)
+
+**Where the models differ** (`notebooks/05_evaluation.ipynb`, section 4). Slices use only pre-match information.
+- **XGBoost beats Elo everywhere**: on every surface, event level and round, and in every test season (by 0.010-0.030 log loss per season).
+- **Its gain is largest where Elo knows least.** When one player has fewer than 20 tour-level matches, XGBoost beats Elo by 0.028 (ATP) and 0.036 (WTA). In big mismatches (ranking gap above 10x) the gain is 0.021-0.023. It adds almost nothing for WTA matches between two experienced players (300+ matches each) and little in WTA quarter-finals and later (0.007).
+- **Best of 5 is the most predictable format.** ATP Grand Slam log loss is 0.520 against about 0.617 at other events: more points per match leaves less room for luck.
+- **Close rankings stay close to a coin flip.** With rankings within a factor of 1.5, even the best model scores 0.67.
+
+![Log loss by player experience and ranking gap](reports/figures/evaluation_slices.png)
 
 ## 7. Diagnostics and Troubleshooting Notes
 
-How problems are diagnosed, and what was found. Add real entries as they occur. Examples to look for:
-- Overconfident on a surface? Check calibration by surface and re-fit or re-calibrate.
-- Suspiciously high accuracy? Check for leakage (post-match stats, shuffled splits).
-- Poor performance on rare player types or early-career players? Check sample-size effects.
+Checks run on the final test predictions (`notebooks/05_evaluation.ipynb`, section 5) and what they found:
+- **Leakage:** accuracy is about 66%, in line with the pre-match information available, and no single feature gives an implausible jump. Leakage tests for the Elo and every history feature are in `tests/` (one real leak, player height, was found and removed in Stage 4).
+- **Calibration by surface:** grass has the highest calibration error for most models (XGBoost WTA: 0.035). Grass is also the smallest slice (about 1,200 matches per tour), and calibration error is biased upwards in small samples. Worth watching, but not proven to be a grass problem.
+- **Heavy favourites:** from 50% to 90%, observed upsets match XGBoost's expected count to within about 5%. Above 90%, favourites lose less often than predicted (41 upsets against 58 expected across both tours, one-sided Poisson p ≈ 0.01). The model is slightly under-confident about the heaviest favourites, which are under 4% of matches.
+- **Stability over time:** XGBoost's test log loss does not drift upwards from 2022 to 2026, although it was trained only on data through 2021.
+- **The sport itself has drifted.** Elo's favourite won 69.4% of ATP matches in 2009-16 but 64.9% in 2022-26, and Elo log loss rose from 0.575 to 0.618. The WTA became less predictable earlier (log loss 0.577 in 2000-08, 0.604 in 2009-16, 0.617 in 2022-26). The test seasons are among the hardest in the data, so absolute accuracy here should not be compared with studies tested on earlier years without allowing for this.
+- **Most confident misses:** the five worst predictions per tour are real, well-known upsets (for example, Van de Zandschulp beating Alcaraz at the 2024 US Open), not data errors.
+
+![How predictable tennis has been, season by season](reports/figures/evaluation_drift.png)
 
 ### Log: what I tried and why it changed
 
@@ -174,6 +187,12 @@ How problems are diagnosed, and what was found. Add real entries as they occur. 
 - *Momentum is uncertainty:* the Beta-updating simulation and the "draw p once from the Beta" calculation agree (to about 0.002), so before the match the momentum idea is equivalent to being unsure of each player's serve strength. Tuned on 2019-21, it barely matters: the best ATP `n0` (400) beats the iid model by 0.0006, and for the WTA iid is best.
 - *Oracle under-confidence is expected:* fed each player's actual in-match serve rate, the engine says 65% where the observed rate is 82%. The realised rates already contain how the match went, and replaying it adds fresh randomness. The 5.5% of Slam matches it gets wrong are ones where the winner won the important points rather than more points.
 - *What the simulation misses:* its disagreement with XGBoost correlates with differences in recent match load (-0.45 to -0.48), Elo (-0.30) and age (+0.22 to +0.35). All three are information the serve/return summary does not carry.
+
+**Stage 6: evaluation (`notebooks/05_evaluation.ipynb`)**
+- *One scoring pass for every model:* notebook 02 did not save its test predictions, so the Elo and logistic baselines could not be rescored next to the later models. It now writes `predictions_stage3.parquet`; the rerun reproduced its results exactly. All models are now scored together on one shared set of matches, and the README table comes from that single pass.
+- *Correction:* the Stage 5 text said the simulation left out Next Gen Finals and Laver Cup matches. In fact only the 26 Laver Cup matches are affected. Next Gen Finals matches (first to 4 games) were never in any test set: cleaning flags their short-set scores as inconsistent, and evaluation uses completed matches only.
+- *Slices by pre-match information only:* error analysis groups matches by ranking gap, experience, surface, level and round, never by a model's own predicted probability, which would favour that model.
+- *Small slices left out of charts:* matches with an unranked player (28 ATP, 53 WTA) are in the tables but not the ranking-gap chart, where they dominated the scale.
 
 ## 8. Limitations
 - Point-by-point data covers only the four Grand Slams: 2011-2024 for Wimbledon and the US Open, 2011-2021 for the Australian and French Opens (none from 2022 onward), no Wimbledon 2020, and only some first-round matches in early years.
