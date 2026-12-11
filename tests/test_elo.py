@@ -99,3 +99,14 @@ def test_requires_time_order() -> None:
     m["match_order"] = [1, 0]
     with pytest.raises(ValueError):
         run_elo(m)
+
+
+def test_load_params_round_trip(tmp_path) -> None:
+    import json
+    from src.elo import EloParams, load_params
+    p = EloParams(k_a=35.0, k_c=0.0, surface_weight=0.5)
+    cfg = {"atp": {"k_a": p.k_a, "k_b": p.k_b, "k_c": p.k_c, "surface_weight": p.surface_weight,
+                   "initial": p.initial, "update_outcomes": sorted(p.update_outcomes)}}
+    f = tmp_path / "elo_params.json"
+    f.write_text(json.dumps(cfg))
+    assert load_params(f) == {"atp": p}

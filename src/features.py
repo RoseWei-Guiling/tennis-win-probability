@@ -19,6 +19,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from src.elo import EloParams, run_elo
 from src.evaluate import assign_split
 
 LN10_400 = np.log(10) / 400  # converts an Elo difference to log-odds units
@@ -339,3 +340,16 @@ def swap_players(X: pd.DataFrame) -> pd.DataFrame:
         elif c.startswith("d_"):
             Y[c] = -X[c]
     return Y
+
+
+def build_all_features(matches: pd.DataFrame, params: dict[str, EloParams]) -> dict[str, tuple[pd.DataFrame, pd.DataFrame]]:
+    """``build_features`` for each tour, after running that tour's tuned Elo.
+
+    Returns ``{tour: (df, X)}``. Used by the XGBoost and simulation notebooks so
+    both build exactly the same inputs.
+    """
+    out = {}
+    for tour, p in params.items():
+        t = matches[matches["tour"] == tour]
+        out[tour] = build_features(t, run_elo(t, p))
+    return out

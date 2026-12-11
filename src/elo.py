@@ -30,8 +30,10 @@ match uses only ratings from strictly earlier matches (tested in
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -112,3 +114,13 @@ def run_elo(matches: pd.DataFrame, params: EloParams = EloParams()) -> pd.DataFr
     res["l_blend"] = w * res["l_elo"] + (1 - w) * res["l_selo"]
     res["p_winner"] = expected(res["w_blend"], res["l_blend"])
     return res
+
+
+def load_params(path: str | Path) -> dict[str, EloParams]:
+    """Tuned Elo settings per tour, as saved by ``notebooks/02_baselines.ipynb``."""
+    cfg = json.loads(Path(path).read_text())
+    return {
+        tour: EloParams(k_a=c["k_a"], k_b=c["k_b"], k_c=c["k_c"], surface_weight=c["surface_weight"],
+                        initial=c["initial"], update_outcomes=frozenset(c["update_outcomes"]))
+        for tour, c in cfg.items()
+    }
